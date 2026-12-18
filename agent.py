@@ -1,6 +1,6 @@
-import json
 import os
 import sys
+import time
 from dataclasses import dataclass, field
 from google import genai
 from google.genai import types
@@ -12,7 +12,6 @@ class GuardrailConfig:
     allowed_tools: set[str] = field(default_factory=lambda: {"get_product_price", "draft_summary"})
     publish_tools: set[str] = field(default_factory=lambda: {"publish_post", "send_email"})
     max_cost_usd: float = 0.05
-    # Per-1M-token rough estimate for budget enforcement
     input_cost_per_1m: float = 0.10
     output_cost_per_1m: float = 0.40
 
@@ -103,18 +102,27 @@ def run_agent(prompt: str, cfg: GuardrailConfig, model: str = "gemini-3.5-flash-
 
     for step in range(1, cfg.max_steps + 1):
         print(f"\n--- Step {step}/{cfg.max_steps} | Spent: ${total_cost:.6f} / ${cfg.max_cost_usd:.4f} ---")
-        response = client.models.generate_content(
-            model=model,
-            contents=contents,
-            config=types.GenerateContentConfig(
-                tools=tools,
-                temperature=0.2,
-                system_instruction=(
-                    "You are a helpful assistant. Check prices if needed, then ask to publish "
-                    "a short summary to 'linkedin_draft'."
-                ),
-            ),
-        )
+        for attempt in range(3):
+            try:
+                response = client.models.generate_content(
+                    model=model,
+                    contents=contents,
+                    config=types.GenerateContentConfig(
+                        tools=tools,
+                        temperature=0.2,
+                        system_instruction=(
+                            "You are a helpful assistant. Check prices if needed, then ask to publish "
+                            "a short summary to 'linkedin_draft'."
+                        ),
+                    ),
+                )
+                break
+            except Exception as e:
+                if "503" in str(e) and attempt < 2:
+                    print(f"[RETRY] Server busy (503). Retrying in 5s... ({attempt + 1}/3)")
+                    time.sleep(5)
+                else:
+                    raise
 
         step_cost = estimate_cost_usd(getattr(response, "usage_metadata", None), cfg)
         total_cost += step_cost
@@ -142,11 +150,9 @@ def run_agent(prompt: str, cfg: GuardrailConfig, model: str = "gemini-3.5-flash-
             name = fc.name
             args = dict(fc.args or {})
 
-            # 1. Allowed-tool guardrail
             if name not in cfg.allowed_tools:
                 print(f"[GUARDRAIL] Blocked disallowed tool: {name}")
                 result = {"error": f"Tool '{name}' is not in allowed_tools."}
-            # 2. Human approval guardrail for publish/send actions
             elif name in cfg.publish_tools and not request_human_approval(name, args):
                 print(f"[GUARDRAIL] Human approval denied for: {name}")
                 result = {"status": "cancelled", "reason": "human_approval_required"}
