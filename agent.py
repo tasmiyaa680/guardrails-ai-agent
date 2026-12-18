@@ -67,7 +67,7 @@ def request_human_approval(tool_name: str, args: dict) -> bool:
     return ans in {"y", "yes"}
 
 
-def run_agent(prompt: str, cfg: GuardrailConfig, model: str = "gemini-2.5-flash") -> str:
+def run_agent(prompt: str, cfg: GuardrailConfig, model: str = "gemini-3.5-flash-lite") -> str:
     api_key = os.environ.get("GEMINI_API_KEY")
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY environment variable is missing.")
