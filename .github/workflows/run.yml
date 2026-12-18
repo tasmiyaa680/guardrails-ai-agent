@@ -1,0 +1,32 @@
+name: Quest 2 Guardrails Demo
+
+on:
+  workflow_dispatch:
+    inputs:
+      approval_mode:
+        description: "Human approval mode for publish/send tools (reject or approve)"
+        required: false
+        default: "reject"
+        type: choice
+        options:
+          - reject
+          - approve
+
+jobs:
+  run-guardrails:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run all 4 guardrail demos
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          APPROVAL_MODE: ${{ github.event.inputs.approval_mode || 'reject' }}
+        run: python agent.py demo
